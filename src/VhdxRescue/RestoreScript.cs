@@ -20,14 +20,20 @@ public static class RestoreScript
     // Nicht gierig: in der .vmcx hängen Namen ohne Trennzeichen aneinander ("SRV01.vhdx1454-...avhdx")
     private static readonly Regex DiskRx = new(@"[^\x00-\x1F\\/:""<>|*?]+?\.(?:avhdx|vhdx)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    private static readonly Regex PrintableRx = new(@"[\x20-\x7e]{3,}", RegexOptions.CultureInvariant);
+    private static readonly Regex GuidLikeRx = new(@"^[0-9a-fA-F\-{}]{30,}$", RegexOptions.CultureInvariant);
+    private static readonly Regex RootRx = new(@"[A-Za-z]:\\[\x20-\x7e]{2,}", RegexOptions.CultureInvariant);
+
     private sealed class Vm
     {
         public string Guid = "";
-        public string? Friendly;
+        public string? Friendly;   // aus dem Pfad ("...\<VM>\Virtual Machines\")
+        public string? VmName;     // aus der .vmcx im "Virtual Machines Cache"
+        public string? VmRoot;     // ursprünglicher VM-Ordner laut dieser .vmcx
         public List<Candidate> Files = new();
         public HashSet<string> Disks = new(StringComparer.OrdinalIgnoreCase);
         public bool Unreadable;
-        public string Folder => Friendly != null ? $"{Clean(Friendly)}_{Guid[..8]}" : $"VM_{Guid}";
+        public string Folder => (Friendly ?? VmName) is { } n ? $"{Clean(n)}_{Guid[..8]}" : $"VM_{Guid}";
     }
 
     private sealed class Entry
@@ -70,6 +76,8 @@ public static class RestoreScript
                     byte[]? data = ReadStart(disk, c);
                     if (data == null) { vm.Unreadable = true; continue; }
                     foreach (string d in DiskNamesIn(data)) vm.Disks.Add(d);
+                    var (name, root) = CacheInfoIn(data);
+                    if (name != null) { vm.VmName ??= name; vm.VmRoot ??= root; }
                 }
         }
 
@@ -144,8 +152,9 @@ public static class RestoreScript
         L($"rem {entries.Count} Einträge, {mergedCount} identische Mehrfachfunde zusammengefasst, {vms.Count} VM(s) über .vmcx/.vmgs/.vmrs erkannt:");
         foreach (var vm in vms.Values.OrderBy(v => v.Folder, StringComparer.OrdinalIgnoreCase))
         {
-            string disks = vm.Disks.Count > 0 ? string.Join(", ", vm.Disks) : (disk == null ? "(.vmcx nicht gelesen - keine Quelle angegeben)" : vm.Unreadable ? "(.vmcx nicht lesbar)" : "(keine Platte in .vmcx gefunden)");
-            L($"rem   {vm.Folder}: {vm.Files.Count} Datei(en); Platten laut .vmcx: {disks}");
+            string disks = vm.Disks.Count > 0 ? string.Join(", ", vm.Disks) : (disk == null ? "(.vmcx nicht gelesen - keine Quelle angegeben)" : vm.Unreadable ? "(.vmcx nicht lesbar)" : vm.VmName != null ? "(nur Cache-.vmcx: Name, aber keine Platten)" : "(keine Platte in .vmcx gefunden)");
+            string where = vm.VmRoot != null ? $"; ursprünglich {vm.VmRoot}" : "";
+            L($"rem   {vm.Folder}: {vm.Files.Count} Datei(en){where}; Platten laut .vmcx: {disks}");
         }
         L();
         L($"set \"TOOL={Esc(Environment.ProcessPath ?? "VhdxRescue.exe")}\"");
@@ -244,6 +253,37 @@ public static class RestoreScript
         foreach (string t in texts)
             foreach (Match m in DiskRx.Matches(t)) found.Add(m.Value);
         return found;
+    }
+
+    /// <summary>
+    /// Die kleinen .vmcx aus "Virtual Machines Cache" enthalten keine Platten, aber hinter der Zeichenfolge
+    /// "Virtual Machines Cache" den VM-Namen und weiter hinten den ursprünglichen VM-Ordner (UTF-16).
+    /// </summary>
+    internal static (string? Name, string? Root) CacheInfoIn(byte[] b)
+    {
+        const string Marker = "Virtual Machines Cache";
+        string? name = null, root = null;
+        for (int off = 0; off < 2 && name == null; off++)
+        {
+            string s = Encoding.Unicode.GetString(b, off, b.Length - off - ((b.Length - off) % 2));
+            int i = s.IndexOf(Marker, StringComparison.Ordinal);
+            if (i < 0) continue;
+            foreach (Match m in PrintableRx.Matches(s, i + Marker.Length))
+            {
+                if (m.Index - i > 400) break;
+                if (GuidLikeRx.IsMatch(m.Value) || m.Value.StartsWith("Microsoft", StringComparison.Ordinal)) continue;
+                name = m.Value;
+                break;
+            }
+        }
+        if (name == null) return (null, null);
+        for (int off = 0; off < 2 && root == null; off++)
+        {
+            string s = Encoding.Unicode.GetString(b, off, b.Length - off - ((b.Length - off) % 2));
+            var m = RootRx.Match(s);
+            if (m.Success) root = m.Value;
+        }
+        return (name, root);
     }
 
     /// <summary>
