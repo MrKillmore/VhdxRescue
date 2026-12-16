@@ -32,7 +32,7 @@ public static class RestoreScript
         public string? VmRoot;     // ursprünglicher VM-Ordner laut dieser .vmcx
         public List<Candidate> Files = new();
         public HashSet<string> Disks = new(StringComparer.OrdinalIgnoreCase);
-        public bool Unreadable;
+        public bool Unreadable, Invalid;
         public string Folder => (Friendly ?? VmName) is { } n ? $"{Clean(n)}_{Guid[..8]}" : $"VM_{Guid}";
     }
 
@@ -67,18 +67,24 @@ public static class RestoreScript
             vm.Friendly ??= FriendlyName(c.Path);
         }
 
-        // 3. Welche Platten nennt die .vmcx? (nur mit Quelle)
-        if (disk != null && disk.Length == res.SourceLength)
+        // 3. .vmcx von der Quelle lesen (nur mit Quelle): Inhalt prüfen, Platten und VM-Namen suchen
+        int vmcxOk = 0, vmcxBad = 0, vmcxUnread = 0;
+        bool sizeMismatch = disk != null && disk.Length != res.SourceLength;
+        var vmcxState = new Dictionary<int, string>();
+        if (disk != null && !sizeMismatch)
         {
-            foreach (var vm in vms.Values)
-                foreach (var c in vm.Files.Where(f => Ext(f.Name).Equals(".vmcx", StringComparison.OrdinalIgnoreCase)))
-                {
-                    byte[]? data = ReadStart(disk, c);
-                    if (data == null) { vm.Unreadable = true; continue; }
-                    foreach (string d in DiskNamesIn(data)) vm.Disks.Add(d);
-                    var (name, root) = CacheInfoIn(data);
-                    if (name != null) { vm.VmName ??= name; vm.VmRoot ??= root; }
-                }
+            foreach (var c in kept.Where(c => Ext(c.Name).Equals(".vmcx", StringComparison.OrdinalIgnoreCase)))
+            {
+                Vm? vm = IsVmConfig(c) ? vms[Path.GetFileNameWithoutExtension(c.Name!).ToUpperInvariant()] : null;
+                byte[]? data = ReadStart(disk, c);
+                if (data == null) { vmcxUnread++; vmcxState[c.Id] = "nicht lesbar"; if (vm != null) vm.Unreadable = true; continue; }
+                if (!HasVmcxMagic(data)) { vmcxBad++; vmcxState[c.Id] = "ungültig"; if (vm != null) vm.Invalid = true; continue; }
+                vmcxOk++; vmcxState[c.Id] = "ok";
+                if (vm == null) continue;
+                foreach (string d in DiskNamesIn(data)) vm.Disks.Add(d);
+                var (name, root) = CacheInfoIn(data);
+                if (name != null) { vm.VmName ??= name; vm.VmRoot ??= root; }
+            }
         }
 
         // 4. Zielpfade bestimmen
@@ -109,6 +115,10 @@ public static class RestoreScript
             }
             else e.Rel = RelativeTarget(c);
 
+            if (vmcxState.TryGetValue(c.Id, out var state) && state != "ok")
+                e.Notes.Add(state == "ungültig"
+                    ? "ACHTUNG: An der Fundstelle steht keine gültige .vmcx (Kennung fehlt) - die Daten sind vermutlich überschrieben"
+                    : "ACHTUNG: .vmcx an der Fundstelle nicht lesbar");
             if (merged.TryGetValue(c.Id, out var m))
                 e.Notes.Add("identische Mehrfachfunde zusammengefasst: " + string.Join(", ", m.Select(i => "#" + i)));
             entries.Add(e);
@@ -150,9 +160,18 @@ public static class RestoreScript
         L("rem Fehlgeschlagene Restores werden in restore-fehler.txt im --out-Ordner notiert.");
         L("rem");
         L($"rem {entries.Count} Einträge, {mergedCount} identische Mehrfachfunde zusammengefasst, {vms.Count} VM(s) über .vmcx/.vmgs/.vmrs erkannt:");
+        L(disk == null ? "rem .vmcx-Prüfung: nicht möglich - keine Quelle angegeben (script <Quelle> --out ...)"
+          : sizeMismatch ? $"rem .vmcx-Prüfung: ÜBERSPRUNGEN - die Quelle ist {Fmt.Size(disk.Length)} groß, der Scan stammt von {Fmt.Size(res.SourceLength)}: falscher Datenträger?"
+          : $"rem .vmcx-Prüfung an der Fundstelle (Kennung 14 20 28 01): {vmcxOk} gültig, {vmcxBad} ungültig, {vmcxUnread} nicht lesbar");
         foreach (var vm in vms.Values.OrderBy(v => v.Folder, StringComparer.OrdinalIgnoreCase))
         {
-            string disks = vm.Disks.Count > 0 ? string.Join(", ", vm.Disks) : (disk == null ? "(.vmcx nicht gelesen - keine Quelle angegeben)" : vm.Unreadable ? "(.vmcx nicht lesbar)" : vm.VmName != null ? "(nur Cache-.vmcx: Name, aber keine Platten)" : "(keine Platte in .vmcx gefunden)");
+            string disks = vm.Disks.Count > 0 ? string.Join(", ", vm.Disks)
+                : disk == null ? "(.vmcx nicht gelesen - keine Quelle angegeben)"
+                : sizeMismatch ? "(.vmcx nicht gelesen - Quelle passt nicht zum Scan)"
+                : vm.Invalid ? "(.vmcx-Inhalt an der Fundstelle ungültig - überschrieben?)"
+                : vm.Unreadable ? "(.vmcx nicht lesbar)"
+                : vm.VmName != null ? "(nur Cache-.vmcx: Name, aber keine Platten)"
+                : "(keine Platte in .vmcx gefunden)";
             string where = vm.VmRoot != null ? $"; ursprünglich {vm.VmRoot}" : "";
             L($"rem   {vm.Folder}: {vm.Files.Count} Datei(en){where}; Platten laut .vmcx: {disks}");
         }
@@ -227,6 +246,9 @@ public static class RestoreScript
         int i = Array.FindIndex(parts, p => p.Equals("Virtual Machines", StringComparison.OrdinalIgnoreCase));
         return i >= 1 && !parts[i - 1].StartsWith('<') ? parts[i - 1] : null;
     }
+
+    /// <summary>Alle bisher gesehenen .vmcx beginnen mit 14 20 28 01.</summary>
+    internal static bool HasVmcxMagic(byte[] b) => b.Length >= 4 && b[0] == 0x14 && b[1] == 0x20 && b[2] == 0x28 && b[3] == 0x01;
 
     private static byte[]? ReadStart(DiskReader disk, Candidate c)
     {

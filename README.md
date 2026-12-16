@@ -63,6 +63,11 @@ Beim Erzeugen wird automatisch aufgeräumt und geordnet:
   vmcx-Formats (Texte liegen darin als UTF-16, Namen hängen teils ohne Trennzeichen aneinander; geprüft an echten
   Dateien von Windows 11/Server). Unklare oder mehrdeutige Fälle bleiben in ihrem ursprünglichen Pfad und werden
   kommentiert.
+- **Inhaltsprüfung der `.vmcx`:** Beim Lesen prüft das Tool die Kennung `14 20 28 01` am Dateianfang. Der Kopf der
+  Batch-Datei nennt, wie viele `.vmcx` an der Fundstelle gültig, ungültig oder nicht lesbar sind. "Ungültig" heißt: Die
+  MFT kennt die Datei noch, aber an der Stelle liegen inzwischen andere Daten. Die Aussicht von 100 % bei einer `.vmcx`
+  sagt nur, dass die Datenläufe lückenlos sind, nicht dass der Inhalt noch stimmt. Passt die angegebene Quelle in der Größe
+  nicht zum Scan, wird das Lesen übersprungen und im Kopf gemeldet.
 - **Cache-`.vmcx`:** Die kleinen Dateien aus `ProgramData\Microsoft\Windows\Hyper-V\Virtual Machines Cache` enthalten
   keine Platten, aber den VM-Namen und den ursprünglichen VM-Ordner. Das Tool nutzt sie für den Ordnernamen
   (`<Name>_<GUID-Anfang>`) und nennt den Ursprungsordner im Kopf der Batch-Datei. Dateien unter `\Resource Types\`
