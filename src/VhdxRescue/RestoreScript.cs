@@ -196,6 +196,8 @@ public static class RestoreScript
     private static bool IsVmConfig(Candidate c)
     {
         if (c.Name == null) return false;
+        // Host-Metadaten von Hyper-V (z. B. "Resource Types", data.vmcx) sind keine VM
+        if (c.Path != null && c.Path.Contains("\\Resource Types\\", StringComparison.OrdinalIgnoreCase)) return false;
         string e = Ext(c.Name);
         return (e.Equals(".vmcx", StringComparison.OrdinalIgnoreCase) ||
                 e.Equals(".vmgs", StringComparison.OrdinalIgnoreCase) ||
