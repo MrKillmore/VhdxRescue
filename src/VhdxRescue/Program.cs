@@ -73,7 +73,7 @@ public static class Program
               VhdxRescue scan    <Quelle> [--out <Ordner>] [--resume] [--no-analyze] [--size <Bytes>]
               VhdxRescue analyze <Quelle> [--out <Ordner>]
               VhdxRescue list    [--out <Ordner>]
-              VhdxRescue script  [--out <Ordner>]     (Restore-Batch aus vorhandenem Ergebnis neu schreiben)
+              VhdxRescue script  [<Quelle>] [--out <Ordner>]   (Restore-Batch aus vorhandenem Ergebnis neu schreiben)
               VhdxRescue restore <Quelle> --id <Nr> --target <Datei> [--out <Ordner>]
 
             Quelle:  \\.\PhysicalDriveN (als Administrator) oder eine Image-Datei
@@ -143,7 +143,7 @@ public static class Program
 
         PrintReport(res, log.Info);
         log.Info($"Ergebnisdatei: {resultPath}");
-        log.Info($"Restore-Skript: {RestoreScript.Write(res, outDir)} (TARGET darin anpassen, dann starten)");
+        log.Info($"Restore-Skript: {RestoreScript.Write(res, outDir, disk)} (TARGET darin anpassen, dann starten)");
     }
 
     // ---------------------------------------------------------------- list
@@ -164,7 +164,11 @@ public static class Program
 
     private static int MakeScript(Options o)
     {
-        Console.WriteLine("Restore-Skript: " + RestoreScript.Write(LoadResult(o.OutDir), o.OutDir));
+        ScanResult res = LoadResult(o.OutDir);
+        // Mit Quelle werden die .vmcx gelesen und die VHDX den VMs zugeordnet; ohne nur nach Dateinamen gruppiert.
+        using DiskReader? disk = o.Positional.Count > 0 ? new DiskReader(o.Positional[0], o.Size) : null;
+        if (disk == null) Console.WriteLine("Hinweis: ohne Quelle werden die .vmcx nicht gelesen, VHDX bleiben in ihrem Pfad.");
+        Console.WriteLine("Restore-Skript: " + RestoreScript.Write(res, o.OutDir, disk));
         return 0;
     }
 
@@ -183,7 +187,7 @@ public static class Program
         w("");
 
         if (res.Candidates.Count == 0) w("Keine Kandidaten gefunden.");
-        foreach (var c in res.Candidates.OrderByDescending(c => c.UnderVmRoot).ThenByDescending(c => c.Score).ThenBy(c => c.Id))
+        foreach (var c in res.Candidates.OrderByDescending(c => c.Score).ThenBy(c => c.Id))
         {
             string score = c.Score < 0 ? "  ? " : $"{c.Score,3} %";
             string name = c.Path ?? c.Name ?? $"(ohne Namen, Start 0x{c.StartOffset:X})";
@@ -195,8 +199,6 @@ public static class Program
                   $"(Blockgröße {Fmt.Size(c.BlockSize)}), erstellt von \"{c.Creator}\"");
                 foreach (string v in c.GuestVolumes) w($"     Gast: {v}");
             }
-            if (c.Path != null && !c.UnderVmRoot && !c.Path.Contains("<verloren"))
-                w("     Hinweis: liegt nicht unter \\VMS oder \\VM (vermutlich Datei innerhalb einer VM)");
             foreach (string n in c.Notes) w($"     Hinweis: {n}");
             if (c.Extents.Count > 0) w($"     Kopierplan: {c.Extents.Count} Abschnitt(e) -> restore --id {c.Id}");
             w("");

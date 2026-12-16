@@ -1,42 +1,151 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace VhdxRescue;
 
 /// <summary>
 /// Schreibt neben das Ergebnis eine Batch-Datei mit einem restore-Aufruf je Kandidat, damit nicht
 /// jede Datei einzeln von Hand zurückgeholt werden muss.
+///
+/// Dabei: identische Mehrfachfunde werden zusammengefasst; .vmcx/.vmgs/.vmrs werden über die GUID im
+/// Dateinamen zu einer VM gruppiert; VHDX landen bei der VM, deren .vmcx ihren Dateinamen nennt
+/// (Heuristik, braucht Lesezugriff auf die Quelle). Namenlose VHDX bekommen nur Hinweise im Kommentar.
 /// </summary>
 public static class RestoreScript
 {
     public const string FileName = "vhdxscan.restore.cmd";
 
-    public static string Write(ScanResult res, string outDir)
+    private const int MaxVmcxRead = 1 << 20;
+    private static readonly Regex GuidRx = new(@"^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$", RegexOptions.CultureInvariant);
+    private static readonly Regex DiskRx = new(@"[^\x00-\x1F\\/:""<>|*?]+\.(?:avhdx|vhdx)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private sealed class Vm
     {
-        var items = res.Candidates
-            .Where(c => c.Extents.Count > 0)
-            .OrderByDescending(c => c.UnderVmRoot).ThenByDescending(c => c.Score).ThenBy(c => c.Id)
-            .Select(c => (C: c, Rel: RelativeTarget(c)))
-            .ToList();
+        public string Guid = "";
+        public string? Friendly;
+        public List<Candidate> Files = new();
+        public HashSet<string> Disks = new(StringComparer.OrdinalIgnoreCase);
+        public bool Unreadable;
+        public string Folder => Friendly != null ? $"{Clean(Friendly)}_{Guid[..8]}" : $"VM_{Guid}";
+    }
 
-        // Gleiche Zielpfade (z. B. mehrfach gefundene Kopien einer Datei) bekommen die Kandidaten-Nr. im Namen
-        var dup = items.GroupBy(i => i.Rel, StringComparer.OrdinalIgnoreCase)
-                       .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    private sealed class Entry
+    {
+        public Candidate C = null!;
+        public string Rel = "";
+        public List<string> Notes = new();
+    }
 
-        long totalBytes = items.Where(i => i.C.Score != 0)
-                               .Sum(i => i.C.Extents.Where(x => x.DiskOffset >= 0).Sum(x => x.Length));
+    /// <param name="disk">Optional. Ohne Quelle wird nur nach Dateinamen gruppiert, die .vmcx werden nicht gelesen.</param>
+    public static string Write(ScanResult res, string outDir, DiskReader? disk = null)
+    {
+        // 1. Identische Mehrfachfunde (gleicher Pfad, gleiche Größe, gleicher Kopierplan) zusammenfassen
+        var merged = new Dictionary<int, List<int>>();
+        var kept = new List<Candidate>();
+        foreach (var g in res.Candidates.Where(c => c.Extents.Count > 0).GroupBy(Signature))
+        {
+            var ordered = g.OrderByDescending(c => c.Score).ThenBy(c => c.Id).ToList();
+            kept.Add(ordered[0]);
+            if (ordered.Count > 1) merged[ordered[0].Id] = ordered.Skip(1).Select(c => c.Id).ToList();
+        }
+        int mergedCount = merged.Values.Sum(l => l.Count);
 
+        // 2. VM-Gruppen über die GUID der Konfigurationsdateien
+        var vms = new Dictionary<string, Vm>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in kept.Where(IsVmConfig))
+        {
+            string guid = Path.GetFileNameWithoutExtension(c.Name!).ToUpperInvariant();
+            if (!vms.TryGetValue(guid, out var vm)) vms[guid] = vm = new Vm { Guid = guid };
+            vm.Files.Add(c);
+            vm.Friendly ??= FriendlyName(c.Path);
+        }
+
+        // 3. Welche Platten nennt die .vmcx? (nur mit Quelle)
+        if (disk != null && disk.Length == res.SourceLength)
+        {
+            foreach (var vm in vms.Values)
+                foreach (var c in vm.Files.Where(f => Ext(f.Name).Equals(".vmcx", StringComparison.OrdinalIgnoreCase)))
+                {
+                    byte[]? data = ReadStart(disk, c);
+                    if (data == null) { vm.Unreadable = true; continue; }
+                    foreach (string d in DiskNamesIn(data)) vm.Disks.Add(d);
+                }
+        }
+
+        // 4. Zielpfade bestimmen
+        var entries = new List<Entry>();
+        foreach (var c in kept)
+        {
+            var e = new Entry { C = c };
+            if (IsVmConfig(c))
+            {
+                var vm = vms[Path.GetFileNameWithoutExtension(c.Name!).ToUpperInvariant()];
+                e.Rel = $"{vm.Folder}\\Virtual Machines\\{Clean(c.Name!)}";
+                e.Notes.Add($"gehört zur VM {vm.Guid}");
+            }
+            else if (IsDiskName(c.Name))
+            {
+                var owners = vms.Values.Where(v => Refers(v.Disks, c.Name!)).ToList();
+                if (owners.Count == 1)
+                {
+                    e.Rel = $"{owners[0].Folder}\\Virtual Hard Disks\\{Clean(c.Name!)}";
+                    e.Notes.Add($"laut .vmcx gehört die Platte zur VM {owners[0].Guid}");
+                }
+                else
+                {
+                    e.Rel = RelativeTarget(c);
+                    if (owners.Count > 1)
+                        e.Notes.Add("Dateiname wird von mehreren VMs genannt (" + string.Join(", ", owners.Select(o => o.Guid)) + ") - bitte von Hand zuordnen");
+                }
+            }
+            else e.Rel = RelativeTarget(c);
+
+            if (merged.TryGetValue(c.Id, out var m))
+                e.Notes.Add("identische Mehrfachfunde zusammengefasst: " + string.Join(", ", m.Select(i => "#" + i)));
+            entries.Add(e);
+        }
+
+        // 5. Hinweise für namenlose VHDX: gleiche virtuelle Größe und Gast-Aufbau wie eine benannte
+        var named = kept.Where(c => c.Name != null && c.VhdxValid && c.GuestVolumes.Count > 0).ToList();
+        foreach (var e in entries.Where(x => x.C.Name == null && x.C.VhdxValid && x.C.GuestVolumes.Count > 0))
+        {
+            var like = named.Where(n => n.VirtualSize == e.C.VirtualSize &&
+                                        n.GuestVolumes.SequenceEqual(e.C.GuestVolumes)).Take(3).ToList();
+            foreach (var n in like)
+                e.Notes.Add($"Hinweis: gleiche virtuelle Größe und Gast-Aufbau wie #{n.Id} ({n.Name}) - nur ein Indiz, keine Zuordnung");
+        }
+
+        // 6. Gleiche Zielpfade unterscheidbar machen
+        var dup = entries.GroupBy(e => e.Rel, StringComparer.OrdinalIgnoreCase)
+                         .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in entries.Where(e => dup.Contains(e.Rel)))
+            e.Rel = Path.Combine(Path.GetDirectoryName(e.Rel) ?? "",
+                                 Path.GetFileNameWithoutExtension(e.Rel) + $"_id{e.C.Id}" + Path.GetExtension(e.Rel));
+
+        entries = entries.OrderBy(e => e.Rel, StringComparer.OrdinalIgnoreCase).ToList();
+        long totalBytes = entries.Where(e => e.C.Score != 0)
+                                 .Sum(e => e.C.Extents.Where(x => x.DiskOffset >= 0).Sum(x => x.Length));
+
+        // 7. Schreiben
         var sb = new StringBuilder();
         void L(string s = "") => sb.Append(s).Append("\r\n");
 
         L("@echo off");
         L("chcp 65001 >nul");
-        L($"rem Automatisch erzeugt von VhdxRescue {Program.Version} am {DateTime.Now:yyyy-MM-dd HH:mm}. Wird bei jedem scan/analyze neu geschrieben.");
+        L($"rem Automatisch erzeugt von VhdxRescue {Program.Version} am {DateTime.Now:yyyy-MM-dd HH:mm}. Wird bei jedem scan/analyze/script neu geschrieben.");
         L("rem");
         L("rem VOR DEM START ANPASSEN: TARGET muss auf einem ANDEREN Datenträger als die Quelle liegen");
         L($"rem und ausreichend Platz haben (laut Plan ca. {Fmt.Size(totalBytes)} für alle aktiven Einträge).");
         L("rem Nicht gewünschte Einträge mit 'rem ' davor abschalten. Bereits vorhandene Zieldateien werden nicht");
         L("rem überschrieben; eine abgebrochene, unvollständige Zieldatei vor einem neuen Lauf löschen.");
         L("rem Fehlgeschlagene Restores werden in restore-fehler.txt im --out-Ordner notiert.");
+        L("rem");
+        L($"rem {entries.Count} Einträge, {mergedCount} identische Mehrfachfunde zusammengefasst, {vms.Count} VM(s) über .vmcx/.vmgs/.vmrs erkannt:");
+        foreach (var vm in vms.Values.OrderBy(v => v.Folder, StringComparer.OrdinalIgnoreCase))
+        {
+            string disks = vm.Disks.Count > 0 ? string.Join(", ", vm.Disks) : (disk == null ? "(.vmcx nicht gelesen - keine Quelle angegeben)" : vm.Unreadable ? "(.vmcx nicht lesbar)" : "(keine Platte in .vmcx gefunden)");
+            L($"rem   {vm.Folder}: {vm.Files.Count} Datei(en); Platten laut .vmcx: {disks}");
+        }
         L();
         L($"set \"TOOL={Esc(Environment.ProcessPath ?? "VhdxRescue.exe")}\"");
         L($"set \"SRC={Esc(res.Source)}\"");
@@ -49,20 +158,16 @@ public static class RestoreScript
         L("pause");
         L();
 
-        foreach (var (c, rel) in items)
+        foreach (var e in entries)
         {
-            string file = rel;
-            if (dup.Contains(rel))
-            {
-                string dir = Path.GetDirectoryName(rel) ?? "";
-                file = Path.Combine(dir, Path.GetFileNameWithoutExtension(rel) + $"_id{c.Id}" + Path.GetExtension(rel));
-            }
-            string target = "%TARGET%\\" + Esc(file);
+            var c = e.C;
+            string target = "%TARGET%\\" + Esc(e.Rel);
             string dirOnly = Path.GetDirectoryName(target) ?? "%TARGET%";
             string pct = c.Score < 0 ? "?" : $"{c.Score}";
             string off = c.Score == 0 ? "rem " : "";
 
-            L($"rem #{c.Id}  Aussicht {pct} %  {c.Method}  {Fmt.Size(c.FileSize)}  {Esc(c.Path ?? c.Name ?? $"(ohne Namen, Start 0x{c.StartOffset:X})")}");
+            L($"rem #{c.Id}  Aussicht {pct} %  {c.Method}  {Fmt.Size(c.FileSize)}  {c.Path ?? c.Name ?? $"(ohne Namen, Start 0x{c.StartOffset:X})"}");
+            foreach (string n in e.Notes) L("rem   " + n);
             if (c.Score == 0) L("rem   Aussicht 0 % - deshalb abgeschaltet; zum Erzwingen das 'rem' entfernen");
             L($"{off}if not exist \"{dirOnly}\" mkdir \"{dirOnly}\"");
             L($"{off}\"%TOOL%\" restore \"%SRC%\" --id {c.Id} --target \"{target}\" --out \"%OUT%\"");
@@ -77,6 +182,72 @@ public static class RestoreScript
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
         return path;
     }
+
+    // ---------------------------------------------------------------- Hilfen
+
+    private static string Signature(Candidate c) =>
+        c.Path == null
+            ? "#" + c.Id
+            : c.Path.ToLowerInvariant() + "|" + c.FileSize + "|" +
+              string.Join(';', c.Extents.Select(x => $"{x.FileOffset}:{x.DiskOffset}:{x.Length}"));
+
+    private static string Ext(string? name) => name == null ? "" : Path.GetExtension(name);
+
+    private static bool IsVmConfig(Candidate c)
+    {
+        if (c.Name == null) return false;
+        string e = Ext(c.Name);
+        return (e.Equals(".vmcx", StringComparison.OrdinalIgnoreCase) ||
+                e.Equals(".vmgs", StringComparison.OrdinalIgnoreCase) ||
+                e.Equals(".vmrs", StringComparison.OrdinalIgnoreCase)) &&
+               GuidRx.IsMatch(Path.GetFileNameWithoutExtension(c.Name));
+    }
+
+    private static bool IsDiskName(string? name) =>
+        Ext(name).Equals(".vhdx", StringComparison.OrdinalIgnoreCase) ||
+        Ext(name).Equals(".avhdx", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Ordner oberhalb von "Virtual Machines", sofern der Pfad nicht verwaist ist.</summary>
+    private static string? FriendlyName(string? path)
+    {
+        if (path == null) return null;
+        var parts = path.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        int i = Array.FindIndex(parts, p => p.Equals("Virtual Machines", StringComparison.OrdinalIgnoreCase));
+        return i >= 1 && !parts[i - 1].StartsWith('<') ? parts[i - 1] : null;
+    }
+
+    private static byte[]? ReadStart(DiskReader disk, Candidate c)
+    {
+        long size = Math.Min(c.FileSize, MaxVmcxRead);
+        if (size <= 0) return null;
+        var buf = new byte[size];
+        foreach (var x in c.Extents)
+        {
+            if (x.DiskOffset < 0 || x.FileOffset >= size) continue;
+            int n = (int)Math.Min(x.Length, size - x.FileOffset);
+            var tmp = new byte[n];
+            if (!disk.ReadExact(x.DiskOffset, tmp, n)) return null;
+            Buffer.BlockCopy(tmp, 0, buf, (int)x.FileOffset, n);
+        }
+        return buf;
+    }
+
+    /// <summary>Dateinamen von Platten im Rohinhalt einer .vmcx (UTF-16 in beiden Ausrichtungen sowie 8 Bit).</summary>
+    internal static IEnumerable<string> DiskNamesIn(byte[] b)
+    {
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var texts = new List<string> { Encoding.Unicode.GetString(b), Encoding.Latin1.GetString(b) };
+        if (b.Length > 1) texts.Add(Encoding.Unicode.GetString(b, 1, b.Length - 1));
+        foreach (string t in texts)
+            foreach (Match m in DiskRx.Matches(t)) found.Add(m.Value);
+        return found;
+    }
+
+    /// <summary>Nennt eine der gefundenen Zeichenfolgen genau diesen Dateinamen (ggf. mit Vorsatzmüll davor)?</summary>
+    internal static bool Refers(HashSet<string> refs, string name) =>
+        refs.Any(r => r.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+                      (name.Length >= 6 && r.EndsWith(name, StringComparison.OrdinalIgnoreCase) &&
+                       !char.IsLetterOrDigit(r[r.Length - name.Length - 1])));
 
     // Prozentzeichen müssen in Batch-Dateien verdoppelt werden (außer den eigenen %VARIABLEN%)
     private static string Esc(string s) => s.Replace("%", "%%");

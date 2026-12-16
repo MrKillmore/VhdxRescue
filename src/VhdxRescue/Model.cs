@@ -104,7 +104,6 @@ public sealed class Candidate
     public string Method { get; set; } = "";   // MFT | MFT+Signatur | Signatur | Fragmentkette
     public string? Name { get; set; }
     public string? Path { get; set; }
-    public bool UnderVmRoot { get; set; }
     public long FileSize { get; set; }
     public long StartOffset { get; set; } = -1;
     public int Score { get; set; } = -1;        // 0..100, -1 = nicht prüfbar

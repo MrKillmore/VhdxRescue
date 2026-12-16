@@ -48,9 +48,22 @@ VhdxRescue script --out E:\rescue                               (Restore-Batch a
 
 `scan` (und `analyze`) schreiben automatisch `vhdxscan.restore.cmd` in den `--out`-Ordner: ein `restore`-Aufruf je
 Kandidat, geordnet wie im Bericht. Darin nur `TARGET` anpassen (anderer Datenträger, genug Platz; der Kopf nennt die
-Gesamtgröße) und nicht gewünschte Einträge mit `rem` abschalten. Die Dateien landen in den ursprünglichen
-Ordnerstrukturen unter `TARGET`, Kandidaten ohne Namen unter `ohne-Namen`. Mehrfach gefundene Pfade erhalten `_id<Nr>`
-im Namen. Kandidaten mit 0 % Aussicht sind abgeschaltet. Fehlgeschlagene Restores landen in `restore-fehler.txt`.
+Gesamtgröße) und nicht gewünschte Einträge mit `rem` abschalten. Fehlgeschlagene Restores landen in `restore-fehler.txt`.
+
+Beim Erzeugen wird automatisch aufgeräumt und geordnet:
+
+- **Duplikate:** Gleicher Pfad, gleiche Größe und gleicher Kopierplan (derselbe Fund aus mehreren MFT-Kopien) werden zu
+  einem Eintrag zusammengefasst; der mit der besten Aussicht bleibt. Gleiche Pfade mit anderem Inhalt bleiben beide
+  erhalten und bekommen `_id<Nr>` im Namen.
+- **VM-Gruppen:** `.vmcx`, `.vmgs` und `.vmrs` werden über die GUID im Dateinamen einer VM zugeordnet und landen in
+  `<VM>\Virtual Machines`. Der Ordnername ist, wenn bekannt, der ursprüngliche VM-Ordner plus GUID-Anfang, sonst `VM_<GUID>`.
+- **Platten zu VMs:** Wird beim Erzeugen die Quelle angegeben (`scan`/`analyze` tun das immer, `script <Quelle>` optional),
+  liest das Tool die `.vmcx` und sucht darin nach `.vhdx`-/`.avhdx`-Namen. Passt ein Dateiname eindeutig zu genau einer VM,
+  landet die Platte in `<VM>\Virtual Hard Disks`. Das ist eine Heuristik auf dem Rohinhalt, kein vollständiger Parser des
+  vmcx-Formats; unklare oder mehrdeutige Fälle bleiben in ihrem ursprünglichen Pfad und werden kommentiert.
+- **VHDX ohne Namen** kommen nach `ohne-Namen`. Der Kommentar nennt benannte VHDX mit gleicher virtueller Größe und
+  gleichem Gast-Aufbau als Indiz; zugeordnet wird nichts automatisch.
+- Kandidaten mit 0 % Aussicht sind abgeschaltet.
 
 Statt `\\.\PhysicalDriveN` kann auch eine Image-Datei angegeben werden.
 
@@ -84,7 +97,7 @@ Daraus entstehen Kandidaten auf zwei Wegen:
 | `Fragmentkette` | Nur Erweiterungs-Records, Basis-Eintrag überschrieben | Teilweise |
 | `Signatur` | `vhdxfile`-Kennung, Header, Regionstabelle, Metadaten, BAT | Nein, Annahme: zusammenhängend |
 
-Pfade werden über die Elternverweise aufgelöst. Kandidaten unter `\VMS` oder `\VM` stehen im Bericht oben.
+Pfade werden über die Elternverweise aufgelöst. Ist der Elternordner überschrieben, steht `<verloren #Nr>` im Pfad.
 
 ## Was die Prozentangabe bedeutet
 

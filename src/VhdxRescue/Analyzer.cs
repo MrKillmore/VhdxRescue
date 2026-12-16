@@ -146,10 +146,6 @@ public sealed class Analyzer
 
     private static string Join(string dir, string name) => dir.EndsWith('\\') ? dir + name : dir + "\\" + name;
 
-    private static bool IsUnderVmRoot(string path) =>
-        path.StartsWith("\\VMS\\", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWith("\\VM\\", StringComparison.OrdinalIgnoreCase);
-
     // ---------------------------------------------------------------- Weg 1: MFT
 
     private static (long Covered, long End, int Gaps) Coverage(List<Extent> xs)
@@ -197,7 +193,6 @@ public sealed class Analyzer
 
             var c = new Candidate { Method = "MFT", Name = f.Name };
             c.Path = Join(ResolveDirPath(f.MftBase, f.RecSize, f.ParentRecNo, f.ParentSeq), f.Name!);
-            c.UnderVmRoot = IsUnderVmRoot(c.Path);
             c.Notes.Add($"MFT-Eintrag #{f.RecNo} bei 0x{f.Offset:X}, geändert {Fmt.Time(f.Modified)} UTC" +
                         (extRecs != null ? $", {extRecs.Count} Erweiterungs-Record(s)" : ""));
             if (!f.InUse) c.Notes.Add("MFT-Eintrag ist als gelöscht markiert (Datei wurde vor der Formatierung gelöscht)");
