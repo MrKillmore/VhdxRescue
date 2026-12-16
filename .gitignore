@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Echte Scan-Ergebnisse (enthalten Dateinamen und Pfade, sehr gross) nicht einchecken
+AnalyzeResult/

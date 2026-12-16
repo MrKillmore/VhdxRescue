@@ -43,7 +43,14 @@ VhdxRescue scan \\.\PhysicalDrive1 --out E:\rescue --resume     (nach Abbruch fo
 VhdxRescue analyze \\.\PhysicalDrive1 --out E:\rescue           (Auswertung wiederholen, ohne Scan)
 VhdxRescue list --out E:\rescue                                 (Ergebnis erneut anzeigen)
 VhdxRescue restore \\.\PhysicalDrive1 --id 3 --target F:\restore\srv01.vhdx --out E:\rescue
+VhdxRescue script --out E:\rescue                               (Restore-Batch aus vorhandenem Ergebnis neu schreiben)
 ```
+
+`scan` (und `analyze`) schreiben automatisch `vhdxscan.restore.cmd` in den `--out`-Ordner: ein `restore`-Aufruf je
+Kandidat, geordnet wie im Bericht. Darin nur `TARGET` anpassen (anderer Datenträger, genug Platz; der Kopf nennt die
+Gesamtgröße) und nicht gewünschte Einträge mit `rem` abschalten. Die Dateien landen in den ursprünglichen
+Ordnerstrukturen unter `TARGET`, Kandidaten ohne Namen unter `ohne-Namen`. Mehrfach gefundene Pfade erhalten `_id<Nr>`
+im Namen. Kandidaten mit 0 % Aussicht sind abgeschaltet. Fehlgeschlagene Restores landen in `restore-fehler.txt`.
 
 Statt `\\.\PhysicalDriveN` kann auch eine Image-Datei angegeben werden.
 
@@ -54,6 +61,7 @@ Statt `\\.\PhysicalDriveN` kann auch eine Image-Datei angegeben werden.
 | `vhdxscan.log` | Lesbares Protokoll mit Fortschritt, Funden und dem Ergebnisbericht |
 | `vhdxscan.hits.jsonl` | Rohfunde, während des Scans laufend geschrieben. Grundlage für `--resume` und `analyze` |
 | `vhdxscan.result.json` | Ausgewertete Kandidaten mit Kopierplan (`Extents`). Grundlage für `restore` |
+| `vhdxscan.restore.cmd` | Batch mit einem `restore`-Aufruf je Kandidat (wird bei `scan`/`analyze`/`script` neu geschrieben) |
 
 Der Kopierplan besteht je Kandidat aus Abschnitten `FileOffset`, `DiskOffset`, `Length`.
 `DiskOffset = -1` bedeutet: dieser Dateibereich bleibt mit Nullen gefüllt.

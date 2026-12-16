@@ -51,6 +51,7 @@ public static class Program
                 case "scan": return Scan(o);
                 case "analyze": return Analyze(o);
                 case "list": return ListResult(o);
+                case "script": return MakeScript(o);
                 case "restore": return Restore(o);
                 default: Usage(); return 1;
             }
@@ -72,6 +73,7 @@ public static class Program
               VhdxRescue scan    <Quelle> [--out <Ordner>] [--resume] [--no-analyze] [--size <Bytes>]
               VhdxRescue analyze <Quelle> [--out <Ordner>]
               VhdxRescue list    [--out <Ordner>]
+              VhdxRescue script  [--out <Ordner>]     (Restore-Batch aus vorhandenem Ergebnis neu schreiben)
               VhdxRescue restore <Quelle> --id <Nr> --target <Datei> [--out <Ordner>]
 
             Quelle:  \\.\PhysicalDriveN (als Administrator) oder eine Image-Datei
@@ -81,6 +83,7 @@ public static class Program
               {LogName}          lesbares Protokoll
               {HitsName}   Rohfunde, während des Scans laufend geschrieben (für --resume und analyze)
               {ResultName}  ausgewertete Kandidaten mit Kopierplan (Grundlage für restore)
+              {RestoreScript.FileName}  Batch-Datei mit einem restore-Aufruf je Kandidat (TARGET anpassen)
             """);
     }
 
@@ -140,6 +143,7 @@ public static class Program
 
         PrintReport(res, log.Info);
         log.Info($"Ergebnisdatei: {resultPath}");
+        log.Info($"Restore-Skript: {RestoreScript.Write(res, outDir)} (TARGET darin anpassen, dann starten)");
     }
 
     // ---------------------------------------------------------------- list
@@ -155,6 +159,12 @@ public static class Program
     private static int ListResult(Options o)
     {
         PrintReport(LoadResult(o.OutDir), Console.WriteLine);
+        return 0;
+    }
+
+    private static int MakeScript(Options o)
+    {
+        Console.WriteLine("Restore-Skript: " + RestoreScript.Write(LoadResult(o.OutDir), o.OutDir));
         return 0;
     }
 
