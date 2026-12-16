@@ -79,6 +79,24 @@ Statt `\\.\PhysicalDriveN` kann auch eine Image-Datei angegeben werden.
 Der Kopierplan besteht je Kandidat aus Abschnitten `FileOffset`, `DiskOffset`, `Length`.
 `DiskOffset = -1` bedeutet: dieser Dateibereich bleibt mit Nullen gefüllt.
 
+## Hyper-V-Dateitypen
+
+| Endung | Inhalt | Vom Tool gesucht |
+|---|---|---|
+| `.vmcx` | VM-Konfiguration (binär) | ja |
+| `.vmrs` | Laufzeitzustand der VM (Speicherinhalt bei Saved State und Checkpoints, binär) | ja |
+| `.vmgs` | Gast-Zustand der VM (VM Guest State) | ja |
+| `.vhdx` | Virtuelle Festplatte | ja, auch per Signatur ohne MFT |
+| `.avhdx` | Differenzierende Platte eines Checkpoints | ja |
+| `.vhds` | VHD Set: gemeinsam genutzte virtuelle Platte für Gast-Cluster (Metadaten) | ja |
+| `.vhd` | Virtuelle Platte im alten Format | ja, ohne strukturelle Prüfung |
+| `.xml`, `.vsv`, `.bin`, `.avhd` | Konfiguration und Saved State älterer Hyper-V-Versionen (2012 R2 und früher) bzw. alte Differenzplatte | nein |
+
+Die `.vmcx`, `.vmgs` und `.vmrs` einer VM tragen dieselbe GUID im Dateinamen; darüber gruppiert das Restore-Skript sie.
+Checkpoints legen zusätzlich eigene `.vmcx`/`.vmrs` im Ordner `Snapshots` ab. Quelle: Microsoft Learn,
+[Hyper-V Features and Terminology Overview](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/features-terminology)
+und [Antivirus-Ausschlüsse für Hyper-V-Hosts](https://learn.microsoft.com/en-us/troubleshoot/windows-server/virtualization/antivirus-exclusions-for-hyper-v-hosts).
+
 ## Wie gesucht wird
 
 Der Scan liest den Datenträger einmal sequenziell und prüft jede 512-Byte-Grenze auf:
