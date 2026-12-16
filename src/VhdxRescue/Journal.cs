@@ -56,11 +56,6 @@ public sealed class JournalData
 /// </summary>
 public sealed class Journal : IDisposable
 {
-    private static readonly JsonSerializerOptions Opt = new()
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
-
     private readonly StreamWriter _w;
 
     public Journal(string path)
@@ -68,7 +63,7 @@ public sealed class Journal : IDisposable
         _w = new StreamWriter(path, append: true, new UTF8Encoding(false));
     }
 
-    private void Write(JournalLine l) => _w.WriteLine(JsonSerializer.Serialize(l, Opt));
+    private void Write(JournalLine l) => _w.WriteLine(JsonSerializer.Serialize(l, JournalJsonContext.Default.JournalLine));
 
     public void Start(string source, long pos) { Write(new JournalLine { T = "start", Source = source, Pos = pos }); _w.Flush(); }
     public void Position(long pos) { Write(new JournalLine { T = "pos", Pos = pos }); _w.Flush(); }
@@ -92,7 +87,7 @@ public sealed class Journal : IDisposable
         {
             if (line.Length == 0) continue;
             JournalLine? l;
-            try { l = JsonSerializer.Deserialize<JournalLine>(line, Opt); }
+            try { l = JsonSerializer.Deserialize(line, JournalJsonContext.Default.JournalLine); }
             catch (JsonException) { continue; } // abgeschnittene letzte Zeile nach einem Absturz
             if (l == null) continue;
             switch (l.T)

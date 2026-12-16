@@ -4,12 +4,12 @@ Sucht Hyper-V-Dateien (vor allem `.vhdx`) auf einem versehentlich formatierten N
 schätzt die Wiederherstellungsaussicht in Prozent und schreibt einen Kopierplan, mit dem ein späterer
 Restore ohne erneuten Scan auskommt.
 
-**Stand: Version 0.1.0, noch nicht kompiliert und nicht an echten Daten getestet.** Vor dem Einsatz am
+**Stand: Version 0.1.0, kompiliert (.NET 10), aber nicht an echten Daten getestet.** Vor dem Einsatz am
 Server bitte zuerst gegen ein Test-Image laufen lassen (siehe unten).
 
 ## Bauen
 
-Voraussetzung: .NET SDK 8 oder neuer auf einem beliebigen Windows-Rechner.
+Voraussetzung: .NET SDK 10 oder neuer auf einem beliebigen Windows-Rechner.
 
 ```
 dotnet publish src\VhdxRescue -c Release
@@ -18,15 +18,24 @@ dotnet publish src\VhdxRescue -c Release
 Ergebnis ist eine einzige, eigenständige Datei ohne .NET-Installation auf dem Zielsystem:
 
 ```
-src\VhdxRescue\bin\Release\net8.0\win-x64\publish\VhdxRescue.exe
+src\VhdxRescue\bin\Release\net10.0\win-x64\publish\VhdxRescue.exe
 ```
 
-Mit einem neueren SDK kann `TargetFramework` in der `.csproj` auf z. B. `net10.0` gestellt werden.
+Die EXE ist rund 11 MB groß (self-contained, getrimmt, komprimiert). Das Trimmen verlangt, dass im Projekt keine
+reflexionsbasierte Serialisierung genutzt wird; JSON läuft deshalb über Source Generatoren (`JsonContexts.cs`).
 
 ## Benutzung
 
-Als Administrator starten. Die Datenträgernummer steht in der Datenträgerverwaltung oder in
-`Get-Disk`. Der `--out`-Ordner darf **nicht** auf dem Quelldatenträger liegen.
+Als Administrator starten. Der `--out`-Ordner darf **nicht** auf dem Quelldatenträger liegen.
+
+Der Pfad des Datenträgers ist `\\.\PhysicalDrive` plus Datenträgernummer. Die Nummer steht in der
+Datenträgerverwaltung oder in `Get-Disk`; den fertigen Pfad liefert:
+
+```
+Get-CimInstance Win32_DiskDrive | Select DeviceID, Model, @{n='GB';e={[int]($_.Size/1GB)}}
+```
+
+Nummer und Größe vor dem Scan sorgfältig prüfen.
 
 ```
 VhdxRescue scan \\.\PhysicalDrive1 --out E:\rescue

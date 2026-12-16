@@ -39,8 +39,6 @@ public static class Program
     private const string HitsName = "vhdxscan.hits.jsonl";
     private const string ResultName = "vhdxscan.result.json";
 
-    private static readonly JsonSerializerOptions JsonOut = new() { WriteIndented = true };
-
     public static int Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
@@ -137,7 +135,7 @@ public static class Program
 
         string resultPath = Path.Combine(outDir, ResultName);
         string tmp = resultPath + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(res, JsonOut), new UTF8Encoding(false));
+        File.WriteAllText(tmp, JsonSerializer.Serialize(res, ResultJsonContext.Default.ScanResult), new UTF8Encoding(false));
         File.Move(tmp, resultPath, overwrite: true);
 
         PrintReport(res, log.Info);
@@ -150,7 +148,7 @@ public static class Program
     {
         string path = Path.Combine(outDir, ResultName);
         if (!File.Exists(path)) throw new FileNotFoundException($"{path} nicht gefunden. Zuerst 'scan' oder 'analyze' ausführen.");
-        return JsonSerializer.Deserialize<ScanResult>(File.ReadAllText(path))
+        return JsonSerializer.Deserialize(File.ReadAllText(path), ResultJsonContext.Default.ScanResult)
                ?? throw new InvalidDataException($"{path} ist leer oder beschädigt.");
     }
 
