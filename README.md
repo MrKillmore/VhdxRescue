@@ -60,7 +60,13 @@ Beim Erzeugen wird automatisch aufgeräumt und geordnet:
 - **Platten zu VMs:** Wird beim Erzeugen die Quelle angegeben (`scan`/`analyze` tun das immer, `script <Quelle>` optional),
   liest das Tool die `.vmcx` und sucht darin nach `.vhdx`-/`.avhdx`-Namen. Passt ein Dateiname eindeutig zu genau einer VM,
   landet die Platte in `<VM>\Virtual Hard Disks`. Das ist eine Heuristik auf dem Rohinhalt, kein vollständiger Parser des
-  vmcx-Formats; unklare oder mehrdeutige Fälle bleiben in ihrem ursprünglichen Pfad und werden kommentiert.
+  vmcx-Formats (Texte liegen darin als UTF-16, Namen hängen teils ohne Trennzeichen aneinander; geprüft an echten
+  Dateien von Windows 11/Server). Unklare oder mehrdeutige Fälle bleiben in ihrem ursprünglichen Pfad und werden
+  kommentiert.
+- **Cache-`.vmcx`:** Die kleinen Dateien aus `ProgramData\Microsoft\Windows\Hyper-V\Virtual Machines Cache` enthalten
+  keine Platten, aber den VM-Namen und den ursprünglichen VM-Ordner. Das Tool nutzt sie für den Ordnernamen
+  (`<Name>_<GUID-Anfang>`) und nennt den Ursprungsordner im Kopf der Batch-Datei. Dateien unter `\Resource Types\`
+  sind Hyper-V-Host-Metadaten und werden nicht als VM gezählt.
 - **VHDX ohne Namen** kommen nach `ohne-Namen`. Der Kommentar nennt benannte VHDX mit gleicher virtueller Größe und
   gleichem Gast-Aufbau als Indiz; zugeordnet wird nichts automatisch.
 - Kandidaten mit 0 % Aussicht sind abgeschaltet.
