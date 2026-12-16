@@ -17,7 +17,8 @@ public static class RestoreScript
 
     private const int MaxVmcxRead = 1 << 20;
     private static readonly Regex GuidRx = new(@"^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$", RegexOptions.CultureInvariant);
-    private static readonly Regex DiskRx = new(@"[^\x00-\x1F\\/:""<>|*?]+\.(?:avhdx|vhdx)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // Nicht gierig: in der .vmcx hängen Namen ohne Trennzeichen aneinander ("SRV01.vhdx1454-...avhdx")
+    private static readonly Regex DiskRx = new(@"[^\x00-\x1F\\/:""<>|*?]+?\.(?:avhdx|vhdx)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private sealed class Vm
     {
@@ -245,11 +246,15 @@ public static class RestoreScript
         return found;
     }
 
-    /// <summary>Nennt eine der gefundenen Zeichenfolgen genau diesen Dateinamen (ggf. mit Vorsatzmüll davor)?</summary>
+    /// <summary>
+    /// Nennt eine der gefundenen Zeichenfolgen diesen Dateinamen? Toleriert Vorsatzmüll vor dem Namen und
+    /// vorne abgeschnittene Namen (z. B. nur der GUID-Teil eines Checkpoint-.avhdx, mindestens 20 Zeichen).
+    /// </summary>
     internal static bool Refers(HashSet<string> refs, string name) =>
         refs.Any(r => r.Equals(name, StringComparison.OrdinalIgnoreCase) ||
                       (name.Length >= 6 && r.EndsWith(name, StringComparison.OrdinalIgnoreCase) &&
-                       !char.IsLetterOrDigit(r[r.Length - name.Length - 1])));
+                       !char.IsLetterOrDigit(r[r.Length - name.Length - 1])) ||
+                      (r.Length >= 20 && name.Length > r.Length && name.EndsWith(r, StringComparison.OrdinalIgnoreCase)));
 
     // Prozentzeichen müssen in Batch-Dateien verdoppelt werden (außer den eigenen %VARIABLEN%)
     private static string Esc(string s) => s.Replace("%", "%%");
