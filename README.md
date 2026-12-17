@@ -66,7 +66,9 @@ Beim Erzeugen wird automatisch aufgeräumt und geordnet:
 - **Inhaltsprüfung der `.vmcx`:** Beim Lesen prüft das Tool die Kennung `14 20 28 01` am Dateianfang. Der Kopf der
   Batch-Datei nennt, wie viele `.vmcx` an der Fundstelle gültig, ungültig oder nicht lesbar sind. "Ungültig" heißt: Die
   MFT kennt die Datei noch, aber an der Stelle liegen inzwischen andere Daten. Die Aussicht von 100 % bei einer `.vmcx`
-  sagt nur, dass die Datenläufe lückenlos sind, nicht dass der Inhalt noch stimmt. Passt die angegebene Quelle in der Größe
+  sagt nur, dass die Datenläufe lückenlos sind, nicht dass der Inhalt noch stimmt. Ungültige `.vmcx` werden deshalb
+  in der Batch-Datei mit `rem` abgeschaltet (zählt im Kopf als "abgeschaltet", nicht in der Größenangabe); nicht lesbare
+  bleiben aktiv, tragen aber einen Hinweis. Passt die angegebene Quelle in der Größe
   nicht zum Scan, wird das Lesen übersprungen und im Kopf gemeldet.
 - **Cache-`.vmcx`:** Die kleinen Dateien aus `ProgramData\Microsoft\Windows\Hyper-V\Virtual Machines Cache` enthalten
   keine Platten, aber den VM-Namen und den ursprünglichen VM-Ordner. Das Tool nutzt sie für den Ordnernamen

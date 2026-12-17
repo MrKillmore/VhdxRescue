@@ -41,6 +41,8 @@ public static class RestoreScript
         public Candidate C = null!;
         public string Rel = "";
         public List<string> Notes = new();
+        public bool BadContent;
+        public bool Off => C.Score == 0 || BadContent;
     }
 
     /// <param name="disk">Optional. Ohne Quelle wird nur nach Dateinamen gruppiert, die .vmcx werden nicht gelesen.</param>
@@ -116,9 +118,12 @@ public static class RestoreScript
             else e.Rel = RelativeTarget(c);
 
             if (vmcxState.TryGetValue(c.Id, out var state) && state != "ok")
+            {
+                e.BadContent = state == "ungültig";
                 e.Notes.Add(state == "ungültig"
                     ? "ACHTUNG: An der Fundstelle steht keine gültige .vmcx (Kennung fehlt) - die Daten sind vermutlich überschrieben"
                     : "ACHTUNG: .vmcx an der Fundstelle nicht lesbar");
+            }
             if (merged.TryGetValue(c.Id, out var m))
                 e.Notes.Add("identische Mehrfachfunde zusammengefasst: " + string.Join(", ", m.Select(i => "#" + i)));
             entries.Add(e);
@@ -142,7 +147,7 @@ public static class RestoreScript
                                  Path.GetFileNameWithoutExtension(e.Rel) + $"_id{e.C.Id}" + Path.GetExtension(e.Rel));
 
         entries = entries.OrderBy(e => e.Rel, StringComparer.OrdinalIgnoreCase).ToList();
-        long totalBytes = entries.Where(e => e.C.Score != 0)
+        long totalBytes = entries.Where(e => !e.Off)
                                  .Sum(e => e.C.Extents.Where(x => x.DiskOffset >= 0).Sum(x => x.Length));
 
         // 7. Schreiben
@@ -159,7 +164,7 @@ public static class RestoreScript
         L("rem überschrieben; eine abgebrochene, unvollständige Zieldatei vor einem neuen Lauf löschen.");
         L("rem Fehlgeschlagene Restores werden in restore-fehler.txt im --out-Ordner notiert.");
         L("rem");
-        L($"rem {entries.Count} Einträge, {mergedCount} identische Mehrfachfunde zusammengefasst, {vms.Count} VM(s) über .vmcx/.vmgs/.vmrs erkannt:");
+        L($"rem {entries.Count} Einträge ({entries.Count(e => e.Off)} abgeschaltet), {mergedCount} identische Mehrfachfunde zusammengefasst, {vms.Count} VM(s) über .vmcx/.vmgs/.vmrs erkannt:");
         L(disk == null ? "rem .vmcx-Prüfung: nicht möglich - keine Quelle angegeben (script <Quelle> --out ...)"
           : sizeMismatch ? $"rem .vmcx-Prüfung: ÜBERSPRUNGEN - die Quelle ist {Fmt.Size(disk.Length)} groß, der Scan stammt von {Fmt.Size(res.SourceLength)}: falscher Datenträger?"
           : $"rem .vmcx-Prüfung an der Fundstelle (Kennung 14 20 28 01): {vmcxOk} gültig, {vmcxBad} ungültig, {vmcxUnread} nicht lesbar");
@@ -193,11 +198,12 @@ public static class RestoreScript
             string target = "%TARGET%\\" + Esc(e.Rel);
             string dirOnly = Path.GetDirectoryName(target) ?? "%TARGET%";
             string pct = c.Score < 0 ? "?" : $"{c.Score}";
-            string off = c.Score == 0 ? "rem " : "";
+            string off = e.Off ? "rem " : "";
 
             L($"rem #{c.Id}  Aussicht {pct} %  {c.Method}  {Fmt.Size(c.FileSize)}  {c.Path ?? c.Name ?? $"(ohne Namen, Start 0x{c.StartOffset:X})"}");
             foreach (string n in e.Notes) L("rem   " + n);
             if (c.Score == 0) L("rem   Aussicht 0 % - deshalb abgeschaltet; zum Erzwingen das 'rem' entfernen");
+            else if (e.BadContent) L("rem   Inhalt ungültig (keine .vmcx-Kennung) - deshalb abgeschaltet; zum Erzwingen das 'rem' entfernen");
             L($"{off}if not exist \"{dirOnly}\" mkdir \"{dirOnly}\"");
             L($"{off}\"%TOOL%\" restore \"%SRC%\" --id {c.Id} --target \"{target}\" --out \"%OUT%\"");
             L($"{off}if errorlevel 1 echo #{c.Id} Exitcode %errorlevel% >> \"%OUT%\\restore-fehler.txt\"");
