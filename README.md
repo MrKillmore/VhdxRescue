@@ -82,7 +82,7 @@ Beim Erzeugen wird automatisch aufgeräumt und geordnet:
   gleichem Gast-Aufbau als Indiz; zugeordnet wird nichts automatisch.
 - Kandidaten mit 0 % Aussicht und `.vmcx` mit ungültigem Inhalt sind abgeschaltet (`rem`); zum Erzwingen das `rem` entfernen.
 
-Statt `\.PhysicalDriveN` kann auch eine Image-Datei angegeben werden. Bei Datenträgern, deren Größe Windows nicht
+Statt `\\.\PhysicalDriveN` kann auch eine Image-Datei angegeben werden. Bei Datenträgern, deren Größe Windows nicht
 meldet, gibt `--size <Bytes>` die Länge vor. `scan --no-analyze` liest nur und wertet erst später mit `analyze` aus.
 Ein `restore` bricht ab, wenn die Quelle nicht die Größe des Scans hat oder die Zieldatei schon existiert.
 
