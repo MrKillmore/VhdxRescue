@@ -4,8 +4,8 @@ Sucht Hyper-V-Dateien (vor allem `.vhdx`) auf einem versehentlich formatierten N
 schätzt die Wiederherstellungsaussicht in Prozent und schreibt einen Kopierplan, mit dem ein späterer
 Restore ohne erneuten Scan auskommt.
 
-**Stand: Version 0.1.0, kompiliert (.NET 10), aber nicht an echten Daten getestet.** Vor dem Einsatz am
-Server bitte zuerst gegen ein Test-Image laufen lassen (siehe unten).
+**Version 1.0.0.** Getestet an Test-Datenträgern mit zerstörter MFT und an der Auswertung eines echten Falls. Vor dem
+Einsatz am Server bitte trotzdem zuerst gegen ein Test-Image laufen lassen (siehe unten).
 
 ## Bauen
 
@@ -46,6 +46,10 @@ VhdxRescue restore \\.\PhysicalDrive1 --id 3 --target F:\restore\srv01.vhdx --ou
 VhdxRescue script --out E:\rescue                               (Restore-Batch aus vorhandenem Ergebnis neu schreiben)
 ```
 
+**Reihenfolge:** `scan` liest den Datenträger einmal (dauert lange) und wertet danach automatisch aus; einen weiteren
+Aufruf braucht es normalerweise nicht. `analyze`, `list` und `script` wiederholen nur die Auswertung bzw. Ausgabe aus den
+vorhandenen Dateien, `restore` kopiert einen Kandidaten. Danach die Batch-Datei anpassen und starten.
+
 `scan` (und `analyze`) schreiben automatisch `vhdxscan.restore.cmd` in den `--out`-Ordner: ein `restore`-Aufruf je
 Kandidat, geordnet wie im Bericht. Darin nur `TARGET` anpassen (anderer Datenträger, genug Platz; der Kopf nennt die
 Gesamtgröße) und nicht gewünschte Einträge mit `rem` abschalten. Fehlgeschlagene Restores landen in `restore-fehler.txt`.
@@ -76,9 +80,11 @@ Beim Erzeugen wird automatisch aufgeräumt und geordnet:
   sind Hyper-V-Host-Metadaten und werden nicht als VM gezählt.
 - **VHDX ohne Namen** kommen nach `ohne-Namen`. Der Kommentar nennt benannte VHDX mit gleicher virtueller Größe und
   gleichem Gast-Aufbau als Indiz; zugeordnet wird nichts automatisch.
-- Kandidaten mit 0 % Aussicht sind abgeschaltet.
+- Kandidaten mit 0 % Aussicht und `.vmcx` mit ungültigem Inhalt sind abgeschaltet (`rem`); zum Erzwingen das `rem` entfernen.
 
-Statt `\\.\PhysicalDriveN` kann auch eine Image-Datei angegeben werden.
+Statt `\.PhysicalDriveN` kann auch eine Image-Datei angegeben werden. Bei Datenträgern, deren Größe Windows nicht
+meldet, gibt `--size <Bytes>` die Länge vor. `scan --no-analyze` liest nur und wertet erst später mit `analyze` aus.
+Ein `restore` bricht ab, wenn die Quelle nicht die Größe des Scans hat oder die Zieldatei schon existiert.
 
 ## Dateien im `--out`-Ordner
 
@@ -152,6 +158,8 @@ Stichproben über die Gast-MFT (jeder Eintrag muss `FILE` und seine eigene Numme
 - Liegen schon die ersten Megabyte einer VHDX fragmentiert, wird die Signatur verworfen (steht im Log).
 - Residente Dateien (sehr kleine Konfigurationsdateien) werden gefunden, aber nicht wiederhergestellt.
 - `.vhd` (altes Format) wird gelistet, aber nicht strukturell geprüft.
+- `.vmgs` und `.vmrs` werden nicht inhaltlich geprüft; ihre Aussicht sagt nur, dass die Datenläufe lückenlos sind.
+- Nur NTFS-Quellen, nur Windows (x64). Ältere Hyper-V-Formate (`.xml`, `.vsv`, `.bin`, `.avhd`) werden nicht gesucht.
 - Der Restore schreibt nur in eine neue Zieldatei und überschreibt nichts. Das Ziel muss auf einem
   anderen Datenträger liegen; das prüft das Tool nicht selbst.
 
@@ -161,3 +169,7 @@ Stichproben über die Gast-MFT (jeder Eintrag muss `FILE` und seine eigene Numme
 2. Die Partition schnellformatieren.
 3. `scan` und `restore` gegen diese Partition bzw. ein Image davon laufen lassen.
 4. Die gerettete Datei mit `Mount-VHD -ReadOnly` einhängen und mit dem Original vergleichen.
+
+## Copyright
+
+Copyright © H.-W. Schmidt

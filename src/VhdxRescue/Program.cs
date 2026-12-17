@@ -34,7 +34,8 @@ public sealed class Options
 
 public static class Program
 {
-    public const string Version = "0.1.0";
+    public const string Version = "1.0.0";
+    public const string Copyright = "Copyright © H.-W. Schmidt";
     private const string LogName = "vhdxscan.log";
     private const string HitsName = "vhdxscan.hits.jsonl";
     private const string ResultName = "vhdxscan.result.json";
@@ -68,6 +69,7 @@ public static class Program
     {
         Console.WriteLine($"""
             VhdxRescue {Version} - sucht Hyper-V-Dateien (VHDX) auf einem formatierten NTFS-Datenträger.
+            {Copyright}
             Die Quelle wird ausschließlich gelesen.
 
               VhdxRescue scan    <Quelle> [--out <Ordner>] [--resume] [--no-analyze] [--size <Bytes>]
