@@ -13,6 +13,8 @@
     <FileVersion>1.0.0.0</FileVersion>
     <Authors>H.-W. Schmidt</Authors>
     <Copyright>Copyright © H.-W. Schmidt</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/MrKillmore/VhdxRescue</RepositoryUrl>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- Eine einzige, eigenständige EXE: dotnet publish -c Release -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

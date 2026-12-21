@@ -4,8 +4,24 @@ Sucht Hyper-V-Dateien (vor allem `.vhdx`) auf einem versehentlich formatierten N
 schätzt die Wiederherstellungsaussicht in Prozent und schreibt einen Kopierplan, mit dem ein späterer
 Restore ohne erneuten Scan auskommt.
 
-**Version 1.0.0.** Getestet an Test-Datenträgern mit zerstörter MFT und an der Auswertung eines echten Falls. Vor dem
-Einsatz am Server bitte trotzdem zuerst gegen ein Test-Image laufen lassen (siehe unten).
+[![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-blue.svg)](LICENSE)
+![Plattform: Windows x64](https://img.shields.io/badge/Plattform-Windows%20x64-lightgrey.svg)
+![.NET 10](https://img.shields.io/badge/.NET-10-512bd4.svg)
+
+**Version 1.0.0.** Getestet an Test-Datenträgern mit zerstörter MFT und an der Auswertung eines realen Falls. Vor dem
+Einsatz an einem produktiven System bitte trotzdem zuerst gegen ein Test-Image laufen lassen (siehe
+[Vor dem Ernstfall testen](#vor-dem-ernstfall-testen)).
+
+> **Wichtig:** Das Tool liest den Quelldatenträger nur und schreibt ausschließlich in den `--out`-Ordner und in neue
+> Zieldateien. Trotzdem gilt: Sobald ein Datenträger versehentlich formatiert wurde, **nichts mehr darauf schreiben**
+> und am besten zuerst ein Image davon anlegen.
+
+## Inhalt
+
+- [Bauen](#bauen) · [Benutzung](#benutzung) · [Beispiel-Ablauf](#beispiel-ablauf)
+- [Dateien im `--out`-Ordner](#dateien-im---out-ordner) · [Hyper-V-Dateitypen](#hyper-v-dateitypen)
+- [Wie gesucht wird](#wie-gesucht-wird) · [Was die Prozentangabe bedeutet](#was-die-prozentangabe-bedeutet)
+- [Grenzen](#grenzen) · [Projektaufbau](#projektaufbau) · [Haftungsausschluss](#haftungsausschluss) · [Lizenz](#lizenz)
 
 ## Bauen
 
@@ -85,6 +101,27 @@ Beim Erzeugen wird automatisch aufgeräumt und geordnet:
 Statt `\\.\PhysicalDriveN` kann auch eine Image-Datei angegeben werden. Bei Datenträgern, deren Größe Windows nicht
 meldet, gibt `--size <Bytes>` die Länge vor. `scan --no-analyze` liest nur und wertet erst später mit `analyze` aus.
 Ein `restore` bricht ab, wenn die Quelle nicht die Größe des Scans hat oder die Zieldatei schon existiert.
+
+## Beispiel-Ablauf
+
+Beispiel mit erfundenen Namen: Auf Datenträger 1 lagen die virtuellen Maschinen `SRV01` und `SRV02`; er wurde
+versehentlich schnellformatiert.
+
+```
+VhdxRescue scan \\.\PhysicalDrive1 --out E:\rescue
+```
+
+Der Bericht (`vhdxscan.log`) nennt je Kandidat Aussicht, Methode, Pfad und Größe (hier vereinfacht dargestellt):
+
+```
+#1  100 %  MFT  \Hyper-V\SRV01\Virtual Hard Disks\SRV01.vhdx   80 GB
+#2   97 %  MFT  \Hyper-V\SRV02\Virtual Hard Disks\SRV02.vhdx  120 GB
+#3   ?     Signatur  (ohne Namen)                                 40 GB
+```
+
+Danach in `E:\rescue\vhdxscan.restore.cmd` den Zielordner `TARGET` auf einen anderen Datenträger mit genug Platz setzen,
+nicht gewünschte Zeilen mit `rem` abschalten und die Batch-Datei starten. Die gerettete `SRV01.vhdx` anschließend mit
+`Mount-VHD -ReadOnly` einhängen und prüfen.
 
 ## Dateien im `--out`-Ordner
 
@@ -170,6 +207,25 @@ Stichproben über die Gast-MFT (jeder Eintrag muss `FILE` und seine eigene Numme
 3. `scan` und `restore` gegen diese Partition bzw. ein Image davon laufen lassen.
 4. Die gerettete Datei mit `Mount-VHD -ReadOnly` einhängen und mit dem Original vergleichen.
 
-## Copyright
+## Projektaufbau
 
-Copyright © H.-W. Schmidt
+| Datei | Aufgabe |
+|---|---|
+| `Program.cs` | Kommandozeile und Ablauf der Befehle `scan`, `analyze`, `list`, `restore`, `script` |
+| `Scanner.cs` | Sequenzielles Lesen des Datenträgers, Suche nach MFT-Records, Verzeichniseinträgen und Signaturen |
+| `Ntfs.cs` | Auswertung von NTFS-Strukturen (`FILE`-Records, Datenläufe, `INDX`) |
+| `Vhdx.cs` | Lesen von VHDX-Kopf, Regionstabelle, Metadaten und BAT |
+| `GuestProbe.cs` | Plausibilitätsprüfung der Gast-Strukturen (GPT, NTFS) für die Prozentangabe |
+| `Analyzer.cs` | Zusammenführen der Funde zu Kandidaten mit Kopierplan |
+| `RestoreScript.cs` | Erzeugen der Restore-Batch (Duplikate, VM-Gruppen, `.vmcx`-Prüfung) |
+| `DiskReader.cs`, `Journal.cs`, `Model.cs`, `JsonContexts.cs` | Datenträgerzugriff, Protokoll, Datenmodell, JSON-Source-Generator |
+
+## Haftungsausschluss
+
+Datenrettung ist kein exakter Vorgang. Das Tool liefert eine Schätzung, keine Garantie; die Software wird ohne jede
+Gewährleistung bereitgestellt (siehe [Lizenz](LICENSE)). Der Einsatz erfolgt auf eigene Verantwortung, vor allem bei der
+Wahl des Quelldatenträgers (`\\.\PhysicalDriveN`) und des Zielordners.
+
+## Lizenz
+
+[MIT-Lizenz](LICENSE), Copyright © 2026 H.-W. Schmidt
