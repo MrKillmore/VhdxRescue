@@ -68,7 +68,7 @@ public static class Program
     private static void Usage()
     {
         Console.WriteLine($"""
-            VhdxRescue {Version} - sucht Hyper-V-Dateien (VHDX) auf einem formatierten NTFS-Datenträger.
+            VhdxRescue {Version} - sucht Hyper-V-Dateien (VHDX) auf einem zerstörten oder defekten NTFS-Datenträger.
             {Copyright}
             Die Quelle wird ausschließlich gelesen.
 

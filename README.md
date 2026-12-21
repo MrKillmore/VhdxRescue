@@ -1,6 +1,6 @@
 # VhdxRescue
 
-Sucht Hyper-V-Dateien (vor allem `.vhdx`) auf einem versehentlich formatierten NTFS-Datenträger,
+Sucht Hyper-V-Dateien (vor allem `.vhdx`) auf einem zerstörten oder defekten NTFS-Datenträger,
 schätzt die Wiederherstellungsaussicht in Prozent und schreibt einen Kopierplan, mit dem ein späterer
 Restore ohne erneuten Scan auskommt.
 
@@ -13,7 +13,7 @@ Einsatz an einem produktiven System bitte trotzdem zuerst gegen ein Test-Image l
 [Vor dem Ernstfall testen](#vor-dem-ernstfall-testen)).
 
 > **Wichtig:** Das Tool liest den Quelldatenträger nur und schreibt ausschließlich in den `--out`-Ordner und in neue
-> Zieldateien. Trotzdem gilt: Sobald ein Datenträger versehentlich formatiert wurde, **nichts mehr darauf schreiben**
+> Zieldateien. Trotzdem gilt: Sobald ein Datenträger zerstört oder defekt ist, **nichts mehr darauf schreiben**
 > und am besten zuerst ein Image davon anlegen.
 
 ## Inhalt
@@ -105,7 +105,7 @@ Ein `restore` bricht ab, wenn die Quelle nicht die Größe des Scans hat oder di
 ## Beispiel-Ablauf
 
 Beispiel mit erfundenen Namen: Auf Datenträger 1 lagen die virtuellen Maschinen `SRV01` und `SRV02`; er wurde
-versehentlich schnellformatiert.
+zerstört (Dateisystem defekt).
 
 ```
 VhdxRescue scan \\.\PhysicalDrive1 --out E:\rescue

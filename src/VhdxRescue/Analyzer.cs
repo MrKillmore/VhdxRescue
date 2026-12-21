@@ -195,7 +195,7 @@ public sealed class Analyzer
             c.Path = Join(ResolveDirPath(f.MftBase, f.RecSize, f.ParentRecNo, f.ParentSeq), f.Name!);
             c.Notes.Add($"MFT-Eintrag #{f.RecNo} bei 0x{f.Offset:X}, geändert {Fmt.Time(f.Modified)} UTC" +
                         (extRecs != null ? $", {extRecs.Count} Erweiterungs-Record(s)" : ""));
-            if (!f.InUse) c.Notes.Add("MFT-Eintrag ist als gelöscht markiert (Datei wurde vor der Formatierung gelöscht)");
+            if (!f.InUse) c.Notes.Add("MFT-Eintrag ist als gelöscht markiert (Datei wurde vor dem Datenverlust gelöscht)");
             cands.Add(c);
 
             if (runs.Count == 0)
